@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src https://api.rss2json.com; base-uri 'self'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <title>PULSO NEWS — Notícias em Tempo Real</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,700;1,300&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -626,7 +628,7 @@
       <span id="clock">--:--:--</span>
       <span id="date-display">---</span>
       <div class="live-badge">AO VIVO</div>
-      <button class="refresh-btn" id="refreshBtn" onclick="forceRefresh()">
+      <button class="refresh-btn" id="refreshBtn">
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="display:inline;vertical-align:middle;margin-right:4px">
           <polyline points="23 4 23 10 17 10"></polyline>
           <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
@@ -636,14 +638,14 @@
     </div>
   </div>
   <nav class="nav-categories" id="catNav">
-    <button class="cat-btn active" data-cat="all" onclick="setCategory('all')">Tudo <span class="count" id="cnt-all">0</span></button>
-    <button class="cat-btn" data-cat="mundo" onclick="setCategory('mundo')">Mundo <span class="count" id="cnt-mundo">0</span></button>
-    <button class="cat-btn" data-cat="brasil" onclick="setCategory('brasil')">Brasil <span class="count" id="cnt-brasil">0</span></button>
-    <button class="cat-btn" data-cat="tech" onclick="setCategory('tech')">Tech <span class="count" id="cnt-tech">0</span></button>
-    <button class="cat-btn" data-cat="ciencia" onclick="setCategory('ciencia')">Ciência <span class="count" id="cnt-ciencia">0</span></button>
-    <button class="cat-btn" data-cat="economia" onclick="setCategory('economia')">Economia <span class="count" id="cnt-economia">0</span></button>
-    <button class="cat-btn" data-cat="esportes" onclick="setCategory('esportes')">Esportes <span class="count" id="cnt-esportes">0</span></button>
-    <button class="cat-btn" data-cat="entretenimento" onclick="setCategory('entretenimento')">Entretenimento <span class="count" id="cnt-entretenimento">0</span></button>
+    <button class="cat-btn active" data-cat="all">Tudo <span class="count" id="cnt-all">0</span></button>
+    <button class="cat-btn" data-cat="mundo">Mundo <span class="count" id="cnt-mundo">0</span></button>
+    <button class="cat-btn" data-cat="brasil">Brasil <span class="count" id="cnt-brasil">0</span></button>
+    <button class="cat-btn" data-cat="tech">Tech <span class="count" id="cnt-tech">0</span></button>
+    <button class="cat-btn" data-cat="ciencia">Ciência <span class="count" id="cnt-ciencia">0</span></button>
+    <button class="cat-btn" data-cat="economia">Economia <span class="count" id="cnt-economia">0</span></button>
+    <button class="cat-btn" data-cat="esportes">Esportes <span class="count" id="cnt-esportes">0</span></button>
+    <button class="cat-btn" data-cat="entretenimento">Entretenimento <span class="count" id="cnt-entretenimento">0</span></button>
   </nav>
 </header>
 
@@ -658,7 +660,7 @@
 
 <main>
   <div class="hero-section" id="heroSection" style="display:none">
-    <div class="hero-card" id="heroMain" onclick="">
+    <div class="hero-card" id="heroMain">
       <div class="hero-card-content">
         <div class="card-source" id="heroSource"></div>
         <div class="hero-title" id="heroTitle">—</div>
@@ -793,34 +795,57 @@ function updateCountdownUI() {
   document.getElementById('next-refresh-fill').style.width = pct + '%';
 }
 
-async function fetchFeed(feed) {
+
+// URLs de feeds são dados de terceiros: só http/https são aceitos.
+function safeUrl(value) {
   try {
-    const resp = await fetch(`${RSS2JSON}${encodeURIComponent(feed.url)}&count=10&api_key=`);
+    const url = new URL(String(value || ''));
+    return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : null;
+  } catch { return null; }
+}
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function openItem(item) {
+  const url = safeUrl(item && item.link);
+  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+async function fetchFeed(feed) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(`${RSS2JSON}${encodeURIComponent(feed.url)}&count=10`, { signal: controller.signal });
     if (!resp.ok) return [];
     const data = await resp.json();
-    if (data.status !== 'ok' || !data.items) return [];
+    if (data.status !== 'ok' || !Array.isArray(data.items)) return [];
     return data.items.map(item => ({
-      title: item.title || 'Sem título',
+      title: String(item.title || 'Sem título'),
       description: stripHtml(item.description || item.content || ''),
-      link: item.link || '#',
+      link: safeUrl(item.link) || '#',
       pubDate: item.pubDate || new Date().toISOString(),
-      thumbnail: item.thumbnail || extractImg(item.description || item.content || ''),
+      thumbnail: safeUrl(item.thumbnail || extractImg(item.description || item.content || '')),
       source: feed.source,
       cat: feed.cat,
     }));
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 function stripHtml(html) {
-  const d = document.createElement('div');
-  d.innerHTML = html;
-  return d.textContent || d.innerText || '';
+  // DOMParser cria documento inerte: o HTML do feed não entra no documento da página.
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  return (doc.body ? doc.body.textContent : '').trim();
 }
 
 function extractImg(html) {
-  const match = html.match(/<img[^>]+src=["']([^"'>]+)["']/i);
+  const match = String(html || '').match(/<img[^>]+src=["']([^"'>]+)["']/i);
   return match ? match[1] : null;
 }
 
@@ -835,7 +860,8 @@ async function loadAllNews() {
     allNews = combined;
   }
 
-  allNews.sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
+  const ts = n => { const t = new Date(n.pubDate).getTime(); return Number.isNaN(t) ? 0 : t; };
+  allNews.sort((a, b) => ts(b) - ts(a));
   
   const seen = new Set();
   allNews = allNews.filter(n => {
@@ -860,24 +886,26 @@ function updateCounts() {
   document.getElementById('totalCount').textContent = allNews.length;
 }
 
+
 function renderTicker() {
   const items = allNews.slice(0, 12);
-  const html = items.map(n =>
-    `<div class="ticker-item">${n.source.toUpperCase()}: ${n.title}</div>`
-  ).join('');
   const ticker = document.getElementById('ticker');
-  ticker.innerHTML = html + html; // double for seamless loop
+  ticker.replaceChildren();
+  // Duas cópias para o loop contínuo, sempre via textContent.
+  for (let copy = 0; copy < 2; copy++) {
+    items.forEach(n => ticker.appendChild(el('div', 'ticker-item', `${n.source.toUpperCase()}: ${n.title}`)));
+  }
 }
 
+
 function timeAgo(dateStr) {
-  try {
-    const d = new Date(dateStr);
-    const diff = (Date.now() - d.getTime()) / 1000;
-    if (diff < 60) return 'agora mesmo';
-    if (diff < 3600) return `${Math.floor(diff / 60)}min atrás`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h atrás`;
-    return `${Math.floor(diff / 86400)}d atrás`;
-  } catch { return ''; }
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'agora mesmo';
+  if (diff < 3600) return `${Math.floor(diff / 60)}min atrás`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h atrás`;
+  return `${Math.floor(diff / 86400)}d atrás`;
 }
 
 function setCategory(cat) {
@@ -893,95 +921,89 @@ function getFiltered() {
   return allNews.filter(n => n.cat === currentCat);
 }
 
+
 function renderNews() {
   const filtered = getFiltered();
-
   if (allNews.length > 0 && currentCat === 'all') {
     renderHero(allNews.slice(0, 4));
     document.getElementById('heroSection').style.display = 'grid';
   } else {
     document.getElementById('heroSection').style.display = 'none';
   }
-
   const catLabels = {all:'ÚLTIMAS NOTÍCIAS', mundo:'MUNDO', brasil:'BRASIL',
     tech:'TECNOLOGIA', ciencia:'CIÊNCIA', economia:'ECONOMIA',
     esportes:'ESPORTES', entretenimento:'ENTRETENIMENTO'};
   document.getElementById('sectionTitle').textContent = catLabels[currentCat] || 'NOTÍCIAS';
   document.getElementById('sectionMeta').textContent =
     `${filtered.length} artigos · Atualizado ${timeAgo(new Date())}`;
-
   const gridItems = (currentCat === 'all') ? filtered.slice(4) : filtered;
-
   const grid = document.getElementById('newsGrid');
-  grid.innerHTML = '';
-
+  grid.replaceChildren();
   if (gridItems.length === 0) {
-    grid.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-icon">📡</div>
-        <div class="empty-text">Nenhuma notícia carregada nesta categoria</div>
-      </div>`;
+    const empty = el('div', 'empty-state');
+    empty.append(el('div', 'empty-icon', '📡'),
+                 el('div', 'empty-text', 'Nenhuma notícia carregada nesta categoria'));
+    grid.appendChild(empty);
     return;
   }
-
-  gridItems.forEach((item, i) => {
-    const card = document.createElement('div');
-    card.className = 'news-card fade-in stagger';
-    card.onclick = () => window.open(item.link, '_blank');
-    card.innerHTML = `
-      ${item.thumbnail ? `<img src="${item.thumbnail}" alt="" onerror="this.style.display='none'" loading="lazy">` : ''}
-      <div class="card-source">
-        <span>${item.source}</span>
-        <span class="sep">·</span>
-        <span>${catLabels[item.cat] || item.cat}</span>
-      </div>
-      <div class="news-title">${item.title}</div>
-      <div class="news-desc">${item.description.slice(0, 200)}</div>
-      <div class="news-footer">
-        <span class="news-time">${timeAgo(item.pubDate)}</span>
-        <a class="read-link" href="${item.link}" target="_blank" onclick="event.stopPropagation()">
-          Ler →
-        </a>
-      </div>
-    `;
+  gridItems.forEach(item => {
+    const card = el('div', 'news-card fade-in stagger');
+    card.addEventListener('click', () => openItem(item));
+    const thumb = safeUrl(item.thumbnail);
+    if (thumb) {
+      const img = el('img'); img.src = thumb; img.alt = ''; img.loading = 'lazy';
+      img.addEventListener('error', () => { img.style.display = 'none'; });
+      card.appendChild(img);
+    }
+    const source = el('div', 'card-source');
+    source.append(el('span', '', item.source), el('span', 'sep', '·'),
+                  el('span', '', catLabels[item.cat] || item.cat));
+    const footer = el('div', 'news-footer');
+    const read = el('a', 'read-link', 'Ler →');
+    read.href = safeUrl(item.link) || '#'; read.target = '_blank'; read.rel = 'noopener noreferrer';
+    read.addEventListener('click', event => event.stopPropagation());
+    footer.append(el('span', 'news-time', timeAgo(item.pubDate)), read);
+    card.append(source, el('div', 'news-title', item.title),
+                el('div', 'news-desc', item.description.slice(0, 200)), footer);
     grid.appendChild(card);
   });
 }
+
 
 function renderHero(items) {
   if (!items || items.length === 0) return;
   const main = items[0];
   const side = items.slice(1, 4);
-
-  document.getElementById('heroSource').innerHTML =
-    `<span>${main.source}</span><span class="sep">·</span><span>${timeAgo(main.pubDate)}</span>`;
+  const heroSource = document.getElementById('heroSource');
+  heroSource.replaceChildren(el('span', '', main.source), el('span', 'sep', '·'),
+                             el('span', '', timeAgo(main.pubDate)));
   document.getElementById('heroTitle').textContent = main.title;
   document.getElementById('heroDesc').textContent = main.description.slice(0, 200);
-  document.getElementById('heroMain').onclick = () => window.open(main.link, '_blank');
-  
-  if (main.thumbnail) {
-    let img = document.querySelector('#heroMain .bg-img');
+  document.getElementById('heroMain').onclick = () => openItem(main);
+  const thumb = safeUrl(main.thumbnail);
+  let img = document.querySelector('#heroMain .bg-img');
+  if (thumb) {
     if (!img) {
       img = document.createElement('img');
-      img.className = 'bg-img';
-      img.alt = '';
+      img.className = 'bg-img'; img.alt = '';
       document.getElementById('heroMain').prepend(img);
     }
-    img.src = main.thumbnail;
+    img.src = thumb; img.style.display = '';
+  } else if (img) {
+    img.removeAttribute('src'); img.style.display = 'none';
   }
-
   const sideEl = document.getElementById('heroSide');
-  sideEl.innerHTML = side.map(item => `
-    <div class="side-card" onclick="window.open('${item.link}','_blank')">
-      <div class="card-source">
-        <span>${item.source}</span>
-        <span class="sep">·</span>
-        <span>${timeAgo(item.pubDate)}</span>
-      </div>
-      <div class="side-title">${item.title}</div>
-      <div class="side-desc">${item.description.slice(0, 120)}</div>
-    </div>
-  `).join('');
+  sideEl.replaceChildren();
+  side.forEach(item => {
+    const card = el('div', 'side-card');
+    card.addEventListener('click', () => openItem(item));
+    const source = el('div', 'card-source');
+    source.append(el('span', '', item.source), el('span', 'sep', '·'),
+                  el('span', '', timeAgo(item.pubDate)));
+    card.append(source, el('div', 'side-title', item.title),
+                el('div', 'side-desc', item.description.slice(0, 120)));
+    sideEl.appendChild(card);
+  });
 }
 
 function showToast(msg) {
@@ -991,22 +1013,24 @@ function showToast(msg) {
   setTimeout(() => t.classList.remove('show'), 3500);
 }
 
+
 async function forceRefresh() {
   const btn = document.getElementById('refreshBtn');
   btn.classList.add('spinning');
   btn.disabled = true;
-
   clearTimeout(refreshTimer);
   clearInterval(countdownTimer);
-
-  await loadAllNews();
-  showToast(`✓ ${allNews.length} notícias atualizadas`);
-
-  btn.classList.remove('spinning');
-  btn.disabled = false;
-
-  scheduleRefresh();
-  startCountdown();
+  try {
+    await loadAllNews();
+    showToast(`✓ ${allNews.length} notícias atualizadas`);
+  } catch {
+    showToast('Não foi possível atualizar agora');
+  } finally {
+    btn.classList.remove('spinning');
+    btn.disabled = false;
+    scheduleRefresh();
+    startCountdown();
+  }
 }
 
 function scheduleRefresh() {
@@ -1025,6 +1049,10 @@ async function init() {
   scheduleRefresh();
   startCountdown();
 }
+
+document.getElementById('refreshBtn').addEventListener('click', forceRefresh);
+document.querySelectorAll('.cat-btn').forEach(btn =>
+  btn.addEventListener('click', () => setCategory(btn.dataset.cat)));
 
 init();
 </script>

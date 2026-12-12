@@ -53,3 +53,10 @@ license     # Licença do projeto
 - Quando um feed falha, ele é simplesmente omitido: não há aviso de erro na tela. Se todos falham, aparece só o fallback da BBC Brasil, ou o estado vazio.
 - Como o app é totalmente client-side, não há banco de dados nem armazenamento permanente de notícias.
 - Para adicionar uma fonte, inclua um objeto em `FEEDS` com `url`, `source` e `cat` (uma das categorias acima).
+
+## Segurança
+
+- Títulos, descrições, imagens e links dos feeds RSS são tratados como dados não confiáveis: a renderização usa `createElement`/`textContent` (sem `innerHTML` com conteúdo de feed) e só URLs `http:`/`https:` são aceitas para links e thumbnails.
+- Há uma Content-Security-Policy via `<meta>` e timeout de 10s por feed. O script principal continua inline no `index.html`, por isso a CSP ainda permite `'unsafe-inline'` em `script-src`; mover o script para arquivo próprio permitiria endurecê-la mais.
+- Não há segredos nem variáveis de ambiente: é um site estático que só lê feeds públicos via RSS2JSON. Não exponha nenhuma chave no código do cliente.
+- Testes estáticos (parse e padrões, sem executar o site): `node tests/static-check.mjs`. A CI roda o mesmo em push/PR e o Dependabot acompanha as GitHub Actions.
